@@ -10,6 +10,7 @@ from sqlmodel import Session
 from api.models import PredictionStatus, Prediction, Detection
 import uuid
 import shutil
+from api.logging_config import logger
 
 
 # Manage application startup and shutdown operations using FastAPI's lifespan.
@@ -122,58 +123,72 @@ async def create_prediction(file: UploadFile = File(...), session: Session = Dep
    prediction.status = PredictionStatus.PROCESSING
    session.commit()
 
-   # Run the YOLO model against the saved original image.
-   result = app.state.detector.predict(original_image_path)
+   try:
 
-   # Retrieve the generated annotated image path from the inference results.
-   annotated_image_path = result["annotated_image"]
+      # Run the YOLO model against the saved original image.
+      result = app.state.detector.predict(original_image_path)
 
-   # Generate a unique filename and destination path for the annotated image.
-   annotated_filename = f"{uuid.uuid4()}_annotated.jpg"
-   annotated_storage_path = os.path.join("storage", "annotated", annotated_filename)
+      # Retrieve the generated annotated image path from the inference results.
+      annotated_image_path = result["annotated_image"]
 
-   # Copy the annotated image into the dedicated storage directory.
-   # The original inference output remains available in runs/inference/.
-   shutil.copy2(annotated_image_path, annotated_storage_path)
+      # Generate a unique filename and destination path for the annotated image.
+      annotated_filename = f"{uuid.uuid4()}_annotated.jpg"
+      annotated_storage_path = os.path.join("storage", "annotated", annotated_filename)
 
-   detection_responses = []
+      # Copy the annotated image into the dedicated storage directory.
+      # The original inference output remains available in runs/inference/.
+      shutil.copy2(annotated_image_path, annotated_storage_path)
 
-   # Process each detection returned by YOLO.
-   for detection_data in result["detections"]:
-      # Extract the class, confidence score and bounding box coordinates.
-      class_name = detection_data["class"]
-      confidence = detection_data["confidence"]
-      bounding_box = detection_data["bounding_box"]
+      detection_responses = []
 
-      # Create a database record for each detected object.
-      # The prediction ID links each detection to its parent prediction.
-      detection = Detection(
-         prediction_id=prediction.id,
-         class_name=class_name,
-         confidence=confidence,
-         x1=bounding_box["x1"],
-         y1=bounding_box["y1"],
-         x2=bounding_box["x2"],
-         y2=bounding_box["y2"]
-      )
+      # Process each detection returned by YOLO.
+      for detection_data in result["detections"]:
+         # Extract the class, confidence score and bounding box coordinates.
+         class_name = detection_data["class"]
+         confidence = detection_data["confidence"]
+         bounding_box = detection_data["bounding_box"]
 
-      # Add the detection record to the current database session.
-      session.add(detection)
+         # Create a database record for each detected object.
+         # The prediction ID links each detection to its parent prediction.
+         detection = Detection(
+            prediction_id=prediction.id,
+            class_name=class_name,
+            confidence=confidence,
+            x1=bounding_box["x1"],
+            y1=bounding_box["y1"],
+            x2=bounding_box["x2"],
+            y2=bounding_box["y2"]
+         )
 
-      # Build the corresponding detection object for the API response.
-      detection_response = DetectionResponse(
-         class_name=class_name,
-         confidence=confidence,
-         bounding_box=bounding_box
-      )
+         # Add the detection record to the current database session.
+         session.add(detection)
 
-      detection_responses.append(detection_response)
+         # Build the corresponding detection object for the API response.
+         detection_response = DetectionResponse(
+            class_name=class_name,
+            confidence=confidence,
+            bounding_box=bounding_box
+         )
 
-   # Store the annotated image path and mark the prediction as completed.
-   # The final commit saves the prediction updates and all added detection records.
-   prediction.annotated_image_path = annotated_storage_path
-   prediction.status = PredictionStatus.COMPLETED
-   session.commit()
+         detection_responses.append(detection_response)
+
+      # Store the annotated image path and mark the prediction as completed.
+      # The final commit saves the prediction updates and all added detection records.
+      prediction.annotated_image_path = annotated_storage_path
+      prediction.status = PredictionStatus.COMPLETED
+      session.commit()
+
+   # Fail and rollback if an error occurred while status was pending, processing, complete.
+   except Exception:
+      session.rollback()
+
+      prediction.status = PredictionStatus.FAILED
+      session.commit()
+
+      logger.exception("Prediction failed")
+
+      raise HTTPException(status_code=500, detail="Failure occurred")
+
 
    # Print the detection results to the server console for debugging.
    print(detection_responses)

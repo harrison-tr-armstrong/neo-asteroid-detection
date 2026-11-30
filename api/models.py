@@ -9,6 +9,7 @@ class PredictionStatus(str, Enum):
    PENDING = "pending"
    PROCESSING = "processing"
    COMPLETED = "completed"
+   FAILED = "failed"
 
 
 # Define the database table used to store information about each image prediction.
