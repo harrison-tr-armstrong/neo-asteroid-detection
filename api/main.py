@@ -123,6 +123,8 @@ async def create_prediction(file: UploadFile = File(...), session: Session = Dep
    prediction.status = PredictionStatus.PROCESSING
    session.commit()
 
+   annotated_storage_path = None
+
    try:
 
       # Run the YOLO model against the saved original image.
@@ -178,14 +180,20 @@ async def create_prediction(file: UploadFile = File(...), session: Session = Dep
       prediction.status = PredictionStatus.COMPLETED
       session.commit()
 
-   # Fail and rollback if an error occurred while status was pending, processing, complete.
+   # Fail and rollback if an error occurred while status was processing, complete.
    except Exception:
+      logger.exception("Prediction failed")
       session.rollback()
 
       prediction.status = PredictionStatus.FAILED
       session.commit()
 
-      logger.exception("Prediction failed")
+      try:
+         if annotated_storage_path is not None:
+            if os.path.exists(annotated_storage_path):
+               os.remove(annotated_storage_path)
+      except OSError:
+         logger.exception("Failed to remove annotated image")
 
       raise HTTPException(status_code=500, detail="Failure occurred")
 
