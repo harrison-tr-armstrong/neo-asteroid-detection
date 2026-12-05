@@ -1,4 +1,5 @@
 from pydantic import BaseModel
+from datetime import datetime as dt
 
 
 # Define the structure used to represent an object's bounding box coordinates.
@@ -21,4 +22,13 @@ class PredictionResponse(BaseModel):
    prediction_id: int
    filename: str
    status: str
+   detections: list[DetectionResponse]
+
+
+class PredictionHistoryResponse(BaseModel):
+   prediction_id: int
+   filename: str
+   status: str
+   created_at: dt
+   annotated_image_path: str | None = None
    detections: list[DetectionResponse]

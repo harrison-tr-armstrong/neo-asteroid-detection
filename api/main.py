@@ -1,12 +1,12 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException, Depends
-from api.schemas import PredictionResponse, BoundingBox, DetectionResponse
+from api.schemas import PredictionResponse, BoundingBox, DetectionResponse, PredictionHistoryResponse
 from PIL import Image, UnidentifiedImageError
 from io import BytesIO
 import os
 from contextlib import asynccontextmanager
 from src.inference import NEOInference
 from api.database import create_db_and_tables, get_session
-from sqlmodel import Session
+from sqlmodel import Session, select, create_engine, SQLModel, Field
 from api.models import PredictionStatus, Prediction, Detection
 import uuid
 import shutil
@@ -210,3 +210,46 @@ async def create_prediction(file: UploadFile = File(...), session: Session = Dep
    )
 
    return prediction_response
+
+@app.get("/predictions")
+async def get_predictions(session: Session = Depends(get_session)):
+   responses = []
+
+   statement = select(Prediction)
+   predictions = session.exec(statement).all()
+
+   for prediction in predictions:
+      statement = select(Detection).where(Detection.prediction_id == prediction.id)
+      detections = session.exec(statement).all()
+
+      detection_responses = []
+
+      for detection in detections:
+         detection_response = DetectionResponse(
+            class_name = detection.class_name,
+            confidence = detection.confidence,
+            bounding_box = BoundingBox(
+               x1 = detection.x1,
+               y1 = detection.y1,
+               x2 = detection.x2,
+               y2 = detection.y2
+            )
+         )
+
+         detection_responses.append(detection_response)
+
+      prediction_history_response = PredictionHistoryResponse(
+         prediction_id = prediction.id,
+         filename = prediction.filename,
+         status = prediction.status,
+         created_at = prediction.created_at,
+         annotated_image_path = prediction.annotated_image_path,
+         detections = detection_responses
+      )
+
+      responses.append(prediction_history_response)
+
+   return responses
+
+
+
