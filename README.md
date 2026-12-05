@@ -104,7 +104,7 @@ The project is organised into phases covering research, dataset preparation, mod
 - [x] Build the prediction API.
 - [x] Design the database.
 - [x] Store detection results.
-- [ ] Retrieve stored results.(in progress)
+- [-] Retrieve stored results.(Adding auto testing)
 
 ### Phase 7 — Application Development
 
